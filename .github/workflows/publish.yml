@@ -47,6 +47,16 @@ jobs:
           test -n "$go_version"
           echo "go_version=$go_version" >> "$GITHUB_OUTPUT"
 
+      - name: Read the latest Cloudflare DNS module
+        id: cloudflare
+        run: |
+          set -euo pipefail
+          # caddy-dns/cloudflare publishes tags but no GitHub releases, so ask
+          # the Go module proxy: it answers with the same version `go get` uses.
+          cloudflare_version=$(go list -m -f '{{.Version}}' github.com/caddy-dns/cloudflare@latest)
+          test -n "$cloudflare_version"
+          echo "cloudflare_version=$cloudflare_version" >> "$GITHUB_OUTPUT"
+
       - name: Check whether the Caddy base image is published
         id: base
         env:
@@ -69,15 +79,17 @@ jobs:
         env:
           LATEST: ${{ steps.upstream.outputs.caddy_version }}
           GO_VERSION: ${{ steps.toolchain.outputs.go_version }}
+          CLOUDFLARE_VERSION: ${{ steps.cloudflare.outputs.cloudflare_version }}
           DOCKER_TAG: ${{ steps.upstream.outputs.docker_tag }}
           BASE_PUBLISHED: ${{ steps.base.outputs.published }}
         run: |
           set -euo pipefail
           current_caddy=$(sed -n 's/^caddy=//p' VERSIONS)
           current_go=$(sed -n 's/^go=//p' VERSIONS)
+          current_cloudflare=$(sed -n 's/^cloudflare=//p' VERSIONS)
 
           build=false
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] || [ "$LATEST" != "$current_caddy" ] || [ "$GO_VERSION" != "$current_go" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] || [ "$LATEST" != "$current_caddy" ] || [ "$GO_VERSION" != "$current_go" ] || [ "$CLOUDFLARE_VERSION" != "$current_cloudflare" ]; then
             build=true
           fi
 
@@ -98,17 +110,18 @@ jobs:
           echo "build=$build"
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
-      - name: Update and test the Caddy dependency
+      - name: Update and test the Caddy and Cloudflare dependencies
         if: steps.decision.outputs.build == 'true'
         env:
           CADDY_VERSION: ${{ steps.upstream.outputs.caddy_version }}
+          CLOUDFLARE_VERSION: ${{ steps.cloudflare.outputs.cloudflare_version }}
         run: |
           set -euo pipefail
-          go get "github.com/caddyserver/caddy/v2@${CADDY_VERSION}"
+          go get "github.com/caddyserver/caddy/v2@${CADDY_VERSION}" "github.com/caddy-dns/cloudflare@${CLOUDFLARE_VERSION}"
           go mod tidy
           go test -race ./...
           go vet ./...
-          printf 'caddy=%s\ngo=%s\n' "$CADDY_VERSION" "${{ steps.toolchain.outputs.go_version }}" > VERSIONS
+          printf 'caddy=%s\ngo=%s\ncloudflare=%s\n' "$CADDY_VERSION" "${{ steps.toolchain.outputs.go_version }}" "$CLOUDFLARE_VERSION" > VERSIONS
 
       - name: Set build metadata
         if: steps.decision.outputs.build == 'true'
@@ -172,7 +185,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add go.mod go.sum VERSIONS
-          git commit -m "chore: update Caddy to ${{ steps.upstream.outputs.caddy_version }}" || exit 0
+          git commit -m "chore: update Caddy to ${{ steps.upstream.outputs.caddy_version }}, cloudflare to ${{ steps.cloudflare.outputs.cloudflare_version }}" || exit 0
           git push
 
       - name: Install jq and crane

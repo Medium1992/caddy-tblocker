@@ -472,7 +472,7 @@ http.handlers.tblocker_admin
 
 ## 🔄 Automatic Builds
 
-The workflow runs on demand and checks upstream once a day. A manual run always builds; the scheduled run publishes only when the Caddy release or the Go toolchain changes. The Go binary is cross-compiled for `amd64` and `arm64`, and the images are published to Docker Hub and GHCR.
+The workflow runs on demand and checks upstream once a day. A manual run always builds; the scheduled run publishes only when the Caddy release, the Go toolchain or the `caddy-dns/cloudflare` module changes. The Go binary is cross-compiled for `amd64` and `arm64`, and the images are published to Docker Hub and GHCR.
 
 For Docker Hub publishing add `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` as repository secrets, and set GitHub Actions **Workflow permissions** to **Read and write** so scheduled builds can update the tracked upstream version file.
 
