@@ -20,6 +20,7 @@
 - ⚡ **Checked first**: the directive is ordered ahead of every terminal handler, so no `route` wrapper is needed.
 - 🛟 **Safety net**: an `ignore` list that can never be banned, plus a bounded store.
 - 🔓 **Manual release**: list and lift bans over an internal admin route.
+- 🌍 **Wildcard certificates**: the Cloudflare DNS module is built in for the DNS-01 challenge.
 - 🐳 **Ready-made images**: `amd64` and `arm64` for Docker Hub and GHCR.
 
 > [!IMPORTANT]
@@ -294,6 +295,47 @@ Xray accepts `X-Forwarded-For` only when one of the header names listed in `trus
 > Forward `{client_ip}`, not a raw header. `header_up X-Forwarded-For {http.request.header.X-Real-Ip}` looks equivalent but is not: it copies an unvalidated header with no trust check at all. Anyone who reaches the origin directly can then set `X-Real-IP` to any address they like and have it reported as the offender — getting a third party banned while staying invisible themselves. If the header is simply missing, Caddy sets an empty `X-Forwarded-For`, Xray falls back to the TCP peer, and the node ends up reporting **Caddy's own address**, which its nftables ingress filter will then block. `{client_ip}` cannot do either of those things.
 
 Without `trusted_proxies` configured at all, `{client_ip}` is the CDN edge address: every subscriber behind that edge shares one value, and a single report would block all of them.
+
+## 🌍 Wildcard Certificates
+
+The image ships with [`caddy-dns/cloudflare`](https://github.com/caddy-dns/cloudflare), so Caddy can obtain `*.example.com` on its own through the DNS-01 challenge. Port 80 is not needed for it.
+
+1. In Cloudflare, create an API token from the **Edit zone DNS** template with `Zone → DNS → Edit` and `Zone → Zone → Read`, scoped to the zone you need.
+2. Pass it to the container:
+
+```yaml
+  caddy:
+    image: medium1992/caddy-tblocker:latest
+    environment:
+      - CF_API_TOKEN=your-cloudflare-token
+```
+
+3. Name the provider in the site's `tls` block:
+
+```caddy
+*.example.com, example.com {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+	}
+
+	@node host node.example.com
+	handle @node {
+		tblocker {
+			status 403
+			drop_existing
+		}
+		reverse_proxy 127.0.0.1:10000
+	}
+
+	handle {
+		abort
+	}
+}
+```
+
+- `*.example.com` covers a single level: `a.example.com` matches, while `a.b.example.com` and the bare `example.com` do not, which is why the apex is listed separately.
+- The example in this repository sets `auto_https off`. Drop it for a wildcard site, or Caddy will not issue the certificate.
+- The certificate is stored in `/data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/wildcard_.example.com/`. Keep `/data` on a volume so it survives the container being recreated.
 
 ## 🔓 Releasing a Ban
 

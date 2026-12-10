@@ -20,6 +20,7 @@
 - ⚡ **Проверка первой**: директива стоит раньше любого терминального хендлера, обёртка в `route` больше не нужна.
 - 🛟 **Страховка**: список `ignore`, который нельзя забанить, и ограниченный по размеру стор.
 - 🔓 **Ручной разбан**: просмотр и снятие банов через внутренний админ-роут.
+- 🌍 **Wildcard-сертификаты**: в сборку входит DNS-модуль Cloudflare для проверки DNS-01.
 - 🐳 **Готовые образы**: `amd64` и `arm64` для Docker Hub и GHCR.
 
 > [!IMPORTANT]
@@ -294,6 +295,47 @@ Xray принимает `X-Forwarded-For` только когда присутс
 > Передавай `{client_ip}`, а не сырой заголовок. `header_up X-Forwarded-For {http.request.header.X-Real-Ip}` выглядит эквивалентно, но это не так: он копирует непроверенный заголовок вообще без проверки доверия. Любой, кто достучится до origin напрямую, поставит `X-Real-IP` с адресом жертвы, и в отчёт уйдёт именно он — чужой IP забанен, сам атакующий невидим. А если заголовка просто нет, Caddy выставит пустой `X-Forwarded-For`, Xray откатится на TCP-пира, и нода отрепортит **собственный адрес Caddy**, который её же ingress-фильтр nftables и заблокирует. С `{client_ip}` ни то ни другое невозможно.
 
 Если `trusted_proxies` не настроен вовсе, `{client_ip}` будет адресом edge-узла CDN: у всех абонентов за этим узлом окажется одно значение, и один отчёт заблокирует их всех разом.
+
+## 🌍 Wildcard-сертификаты
+
+В образ входит модуль [`caddy-dns/cloudflare`](https://github.com/caddy-dns/cloudflare), поэтому Caddy сам получает `*.example.com` через проверку DNS-01. Порт 80 для неё не нужен.
+
+1. В Cloudflare создай API-токен по шаблону **Edit zone DNS** с правами `Zone → DNS → Edit` и `Zone → Zone → Read`, только для нужной зоны.
+2. Передай его в контейнер:
+
+```yaml
+  caddy:
+    image: medium1992/caddy-tblocker:latest
+    environment:
+      - CF_API_TOKEN=your-cloudflare-token
+```
+
+3. Укажи провайдер в блоке `tls` сайта:
+
+```caddy
+*.example.com, example.com {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+	}
+
+	@node host node.example.com
+	handle @node {
+		tblocker {
+			status 403
+			drop_existing
+		}
+		reverse_proxy 127.0.0.1:10000
+	}
+
+	handle {
+		abort
+	}
+}
+```
+
+- `*.example.com` покрывает один уровень: `a.example.com` подходит, а `a.b.example.com` и сам `example.com` нет. Поэтому корень указан отдельно.
+- В примере из этого репозитория стоит `auto_https off`. Для сайта с wildcard его нужно убрать, иначе Caddy не станет выпускать сертификат.
+- Сертификат лежит в `/data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/wildcard_.example.com/`. Держи `/data` в volume, чтобы он переживал пересоздание контейнера.
 
 ## 🔓 Как снять бан
 
